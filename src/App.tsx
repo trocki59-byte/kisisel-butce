@@ -899,6 +899,27 @@ export default function App() {
     }
   };
 
+  const [refreshing, setRefreshing] = useState(false);
+
+  const handleRefreshApp = async () => {
+    if (refreshing) return;
+    setRefreshing(true);
+    try {
+      if ('caches' in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.map((k) => caches.delete(k)));
+      }
+      if ('serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.update().catch(() => {})));
+      }
+    } catch {
+      // Ignore cache/SW errors in restricted contexts
+    } finally {
+      window.location.reload();
+    }
+  };
+
   const currentTabTitle = NAV_ITEMS.find((n) => n.id === activeTab)?.label || 'Kişisel Bütçe';
 
   return (
@@ -990,6 +1011,18 @@ export default function App() {
             >
               <Plus size={16} />
               İşlem Ekle
+            </button>
+
+            <button
+              id="refresh-app-btn"
+              type="button"
+              className="icon-btn"
+              title="Sayfayı ve Verileri Yenile"
+              aria-label="Sayfayı ve Verileri Yenile"
+              disabled={refreshing}
+              onClick={handleRefreshApp}
+            >
+              <RefreshCw size={16} className={refreshing ? 'spinning' : ''} />
             </button>
 
             <button
