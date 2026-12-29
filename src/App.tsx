@@ -1551,6 +1551,20 @@ export default function App() {
                     <span>
                       {products.filter((p) => p.type === 'account').length} vadesiz/vadeli hesap
                     </span>
+                    {totals.totalKmhLimit > 0 && (
+                      <>
+                        <span>•</span>
+                        <span>
+                          KMH dahil:{' '}
+                          <strong className="mono" style={{ color: 'var(--text-primary)' }}>
+                            {formatMoney(
+                              totals.assets + Math.max(0, totals.totalKmhLimit - totals.kmhDebt),
+                              currency
+                            )}
+                          </strong>
+                        </span>
+                      </>
+                    )}
                   </div>
                 </article>
 
@@ -1933,35 +1947,74 @@ export default function App() {
                             Bu bankaya henüz hesap, kredi, kart veya KMH eklenmedi.
                           </div>
                         ) : (
-                          bank.products.map((prod) => (
-                            <div key={prod.id} className="bank-product-row">
-                              <div style={{ minWidth: 0 }}>
+                          bank.products.map((prod) => {
+                            const isVadesiz =
+                              prod.type === 'account' &&
+                              (!prod.accountSubType || prod.accountSubType === 'vadesiz');
+                            const bankKmhs = isVadesiz
+                              ? bank.products.filter(
+                                  (k) => k.type === 'kmh' && k.currency === prod.currency
+                                )
+                              : [];
+                            const kmhAvail = bankKmhs.reduce(
+                              (sum, k) => sum + Math.max(0, (k.limit || 0) - k.balance),
+                              0
+                            );
+                            const kmhUsed = bankKmhs.reduce((sum, k) => sum + k.balance, 0);
+
+                            return (
+                              <div key={prod.id} className="bank-product-row">
+                                <div style={{ minWidth: 0 }}>
+                                  <div
+                                    style={{
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      gap: 6,
+                                      flexWrap: 'wrap',
+                                    }}
+                                  >
+                                    <span className={`badge badge-${prod.type}`}>
+                                      {PRODUCT_TYPE_LABELS[prod.type]}
+                                    </span>
+                                    <span style={{ fontSize: 13, fontWeight: 600 }}>
+                                      {prod.name}
+                                    </span>
+                                  </div>
+                                  {bankKmhs.length > 0 && (
+                                    <div
+                                      style={{
+                                        fontSize: 11.5,
+                                        color: 'var(--text-muted)',
+                                        marginTop: 3,
+                                      }}
+                                    >
+                                      KMH dahil:{' '}
+                                      <strong className="mono" style={{ color: 'var(--text-secondary)' }}>
+                                        {formatMoney(prod.balance + kmhAvail, prod.currency)}
+                                      </strong>
+                                      {kmhUsed > 0 && (
+                                        <>
+                                          {' '}
+                                          • KMH borcu:{' '}
+                                          <span className="mono text-warning">
+                                            {formatMoney(kmhUsed, prod.currency)}
+                                          </span>
+                                        </>
+                                      )}
+                                    </div>
+                                  )}
+                                </div>
                                 <div
-                                  style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    gap: 6,
-                                    flexWrap: 'wrap',
-                                  }}
+                                  className={`mono ${
+                                    prod.type === 'account' ? 'text-positive' : 'text-danger'
+                                  }`}
+                                  style={{ fontSize: 13, fontWeight: 700, flexShrink: 0 }}
                                 >
-                                  <span className={`badge badge-${prod.type}`}>
-                                    {PRODUCT_TYPE_LABELS[prod.type]}
-                                  </span>
-                                  <span style={{ fontSize: 13, fontWeight: 600 }}>
-                                    {prod.name}
-                                  </span>
+                                  {formatMoney(prod.balance, prod.currency)}
                                 </div>
                               </div>
-                              <div
-                                className={`mono ${
-                                  prod.type === 'account' ? 'text-positive' : 'text-danger'
-                                }`}
-                                style={{ fontSize: 13, fontWeight: 700, flexShrink: 0 }}
-                              >
-                                {formatMoney(prod.balance, prod.currency)}
-                              </div>
-                            </div>
-                          ))
+                            );
+                          })
                         )}
                       </div>
 
@@ -2083,6 +2136,23 @@ export default function App() {
                 <div className="product-grid">
                   {filteredProducts.map((p) => {
                     const bank = bankMap.get(p.bankId);
+                    const isVadesizAccount =
+                      p.type === 'account' &&
+                      (!p.accountSubType || p.accountSubType === 'vadesiz');
+                    const linkedKmhs = isVadesizAccount
+                      ? products.filter(
+                          (k) =>
+                            k.type === 'kmh' &&
+                            k.bankId === p.bankId &&
+                            k.currency === p.currency
+                        )
+                      : [];
+                    const linkedKmhLimit = linkedKmhs.reduce((s, k) => s + (k.limit || 0), 0);
+                    const linkedKmhUsed = linkedKmhs.reduce((s, k) => s + k.balance, 0);
+                    const linkedKmhAvail = linkedKmhs.reduce(
+                      (s, k) => s + Math.max(0, (k.limit || 0) - k.balance),
+                      0
+                    );
                     const limitUsagePct =
                       p.limit && p.limit > 0
                         ? Math.min(100, Math.round((p.balance / p.limit) * 100))
@@ -2178,6 +2248,54 @@ export default function App() {
                             {formatMoney(p.balance, p.currency)}
                           </div>
                         </div>
+
+                        {/* Linked KMH Breakdown on Vadesiz Accounts */}
+                        {linkedKmhs.length > 0 && (
+                          <div className="kmh-linked-box">
+                            <div className="kmh-linked-header">
+                              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
+                                KMH Dahil Kullanılabilir
+                              </span>
+                              <span className="mono text-positive" style={{ fontSize: 14.5, fontWeight: 800 }}>
+                                {formatMoney(p.balance + linkedKmhAvail, p.currency)}
+                              </span>
+                            </div>
+                            <div className="kmh-linked-grid">
+                              <div className="stat-item">
+                                <span className="stat-label">Kalan KMH Limiti</span>
+                                <span className="stat-val mono">
+                                  {formatMoney(linkedKmhAvail, p.currency)}
+                                </span>
+                              </div>
+                              <div className="stat-item">
+                                <span className="stat-label">Kullanılan KMH (Borç)</span>
+                                <span
+                                  className={`stat-val mono ${
+                                    linkedKmhUsed > 0 ? 'text-warning' : ''
+                                  }`}
+                                >
+                                  {formatMoney(linkedKmhUsed, p.currency)}
+                                </span>
+                              </div>
+                              <div className="stat-item">
+                                <span className="stat-label">Toplam KMH Limiti</span>
+                                <span className="stat-val mono">
+                                  {formatMoney(linkedKmhLimit, p.currency)}
+                                </span>
+                              </div>
+                              <div className="stat-item">
+                                <span className="stat-label">Net Bakiye (KMH Düşülmüş)</span>
+                                <span
+                                  className={`stat-val mono ${
+                                    p.balance - linkedKmhUsed >= 0 ? 'text-positive' : 'text-danger'
+                                  }`}
+                                >
+                                  {formatMoney(p.balance - linkedKmhUsed, p.currency)}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        )}
 
                         {/* Credit Card & KMH Limit Usage Bar */}
                         {(p.type === 'credit_card' || p.type === 'kmh') && (p.limit || 0) > 0 && (
