@@ -1681,3 +1681,49 @@ a {
 .spinning {
   animation: spin 0.7s linear infinite;
 }
+
+/* ======================== NOTIFICATIONS & REMINDERS ======================== */
+.bell-btn {
+  position: relative;
+}
+
+.bell-badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--danger);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  line-height: 1;
+  border: 2px solid var(--bg-surface);
+}
+
+.banner-reminder {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.banner-reminder .banner-icon {
+  background: var(--warning);
+  color: #ffffff;
+}
+
+.due-row-alert {
+  border-color: var(--warning);
+  background: var(--warning-soft);
+}
+
+.notif-controls-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}

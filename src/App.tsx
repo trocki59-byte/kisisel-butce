@@ -18,6 +18,8 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   BarChart3,
+  Bell,
+  BellRing,
   Building2,
   CalendarClock,
   Check,
@@ -64,13 +66,13 @@ import {
   type CurrencyCode,
   type FinancialProduct,
   type ProductType,
+  type RecurringPayment,
   type ThemeMode,
   type Transaction,
   type TransactionKind,
   type UserSettings,
 } from './types';
 import {
-  daysUntilDayOfMonth,
   estimateKmhMonthlyCost,
   formatDateTR,
   formatMoney,
@@ -78,34 +80,50 @@ import {
   getCurrentMonthISO,
   shiftMonth,
 } from './utils/format';
+import {
+  buildUnifiedReminders,
+  dispatchDueNotifications,
+  type UnifiedPaymentReminder,
+} from './utils/notifications';
 import { BankComparisonBars, CategoryDonutChart } from './components/Charts';
 import { ReportsView } from './components/ReportsView';
+import { RemindersView } from './components/RemindersView';
 import {
   BankModal,
   BudgetLimitModal,
   InstallGuideModal,
   ProductModal,
+  RecurringPaymentModal,
   TransactionModal,
   type BankFormValues,
   type ProductFormValues,
+  type RecurringPaymentFormValues,
   type TransactionFormValues,
 } from './components/Modals';
 import { seedStarterPortfolio } from './data/sampleData';
 
-type NavTab = 'overview' | 'banks' | 'products' | 'transactions' | 'budgets' | 'reports';
+type NavTab =
+  | 'overview'
+  | 'banks'
+  | 'products'
+  | 'transactions'
+  | 'budgets'
+  | 'reports'
+  | 'reminders';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
   userChoice: Promise<{ outcome: 'accepted' | 'dismissed' }>;
 }
 
-const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; icon: React.ReactNode }[] = [
-  { id: 'overview', label: 'Genel Bakış', shortLabel: 'Genel', icon: <LayoutDashboard size={18} /> },
-  { id: 'banks', label: 'Bankalarım', shortLabel: 'Bankalar', icon: <Building2 size={18} /> },
-  { id: 'products', label: 'Hesaplar & Ürünler', shortLabel: 'Ürünler', icon: <CreditCard size={18} /> },
-  { id: 'transactions', label: 'İşlemler', shortLabel: 'İşlemler', icon: <Receipt size={18} /> },
-  { id: 'budgets', label: 'Bütçe Planı', shortLabel: 'Bütçe', icon: <PieChart size={18} /> },
-  { id: 'reports', label: 'Raporlar', shortLabel: 'Raporlar', icon: <BarChart3 size={18} /> },
+const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; icon: React.ReactNode; showInMobileBar?: boolean }[] = [
+  { id: 'overview', label: 'Genel Bakış', shortLabel: 'Genel', icon: <LayoutDashboard size={18} />, showInMobileBar: true },
+  { id: 'banks', label: 'Bankalarım', shortLabel: 'Bankalar', icon: <Building2 size={18} />, showInMobileBar: true },
+  { id: 'products', label: 'Hesaplar & Ürünler', shortLabel: 'Ürünler', icon: <CreditCard size={18} />, showInMobileBar: true },
+  { id: 'transactions', label: 'İşlemler', shortLabel: 'İşlemler', icon: <Receipt size={18} />, showInMobileBar: true },
+  { id: 'budgets', label: 'Bütçe Planı', shortLabel: 'Bütçe', icon: <PieChart size={18} />, showInMobileBar: true },
+  { id: 'reports', label: 'Raporlar', shortLabel: 'Raporlar', icon: <BarChart3 size={18} />, showInMobileBar: true },
+  { id: 'reminders', label: 'Hatırlatıcılar', shortLabel: 'Bildirim', icon: <Bell size={18} />, showInMobileBar: false },
 ];
 
 export default function App() {
@@ -118,10 +136,13 @@ export default function App() {
   const [theme, setTheme] = useState<ThemeMode>('light');
   const [currency, setCurrency] = useState<CurrencyCode>('TRY');
   const [monthlyIncomeTarget, setMonthlyIncomeTarget] = useState<number>(0);
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(true);
+  const [defaultRemindDaysBefore, setDefaultRemindDaysBefore] = useState<number>(1);
   const [banks, setBanks] = useState<Bank[]>([]);
   const [products, setProducts] = useState<FinancialProduct[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [budgetLimits, setBudgetLimits] = useState<BudgetLimit[]>([]);
+  const [recurringPayments, setRecurringPayments] = useState<RecurringPayment[]>([]);
   const [syncReady, setSyncReady] = useState(false);
 
   // Filters
@@ -143,12 +164,22 @@ export default function App() {
   const [txModalDefaults, setTxModalDefaults] = useState<{
     kind: TransactionKind;
     targetProductId?: string;
+    productId?: string;
+    category?: string;
     amount?: number;
     title?: string;
+    recurringId?: string;
   }>({ kind: 'expense' });
 
   const [budgetModalOpen, setBudgetModalOpen] = useState(false);
   const [editingBudget, setEditingBudget] = useState<BudgetLimit | null>(null);
+
+  const [recurringModalOpen, setRecurringModalOpen] = useState(false);
+  const [editingRecurring, setEditingRecurring] = useState<RecurringPayment | null>(null);
+  const [recurringDefaults, setRecurringDefaults] = useState<{
+    category?: string;
+    title?: string;
+  }>({});
 
   const [installModalOpen, setInstallModalOpen] = useState(false);
   const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
@@ -200,13 +231,14 @@ export default function App() {
         setProducts([]);
         setTransactions([]);
         setBudgetLimits([]);
+        setRecurringPayments([]);
         setSyncReady(false);
         return;
       }
 
       setErrorBanner(null);
 
-      // 1. User settings (theme + currency + monthly target)
+      // 1. User settings (theme + currency + monthly target + notification prefs)
       const settingsRef = doc(db, 'userSettings', currentUser.uid);
       unsubs.push(
         onSnapshot(
@@ -223,13 +255,21 @@ export default function App() {
               if (typeof data.monthlyIncomeTarget === 'number') {
                 setMonthlyIncomeTarget(data.monthlyIncomeTarget);
               }
+              if (typeof data.notificationsEnabled === 'boolean') {
+                setNotificationsEnabled(data.notificationsEnabled);
+              }
+              if (typeof data.defaultRemindDaysBefore === 'number') {
+                setDefaultRemindDaysBefore(data.defaultRemindDaysBefore);
+              }
             } else {
-              // Persist initial theme preference to DB for cross-device sync
+              // Persist initial theme & reminder preferences to DB for cross-device sync
               setDoc(settingsRef, {
                 ownerId: currentUser.uid,
                 theme,
                 currency: 'TRY',
                 monthlyIncomeTarget: 0,
+                notificationsEnabled: true,
+                defaultRemindDaysBefore: 1,
                 displayName: (currentUser.displayName || '').slice(0, 100),
                 updatedAt: new Date().toISOString(),
               }).catch((err) => {
@@ -310,6 +350,23 @@ export default function App() {
           (err) => {
             setErrorBanner('Bütçe limitleri okunamadı.');
             handleFirestoreError(err, OperationType.LIST, 'budgetLimits');
+          }
+        )
+      );
+
+      // 6. Recurring Fixed Payments (Kira, Aidat, Faturalar, Abonelikler)
+      unsubs.push(
+        onSnapshot(
+          query(collection(db, 'recurringPayments'), where('ownerId', '==', currentUser.uid)),
+          (snap) => {
+            const list = snap.docs
+              .map((d) => ({ id: d.id, ...(d.data() as Omit<RecurringPayment, 'id'>) }))
+              .sort((a, b) => a.dueDay - b.dueDay || a.title.localeCompare(b.title, 'tr'));
+            setRecurringPayments(list);
+          },
+          (err) => {
+            setErrorBanner('Sabit ödeme hatırlatıcıları okunamadı.');
+            handleFirestoreError(err, OperationType.LIST, 'recurringPayments');
           }
         )
       );
@@ -597,6 +654,13 @@ export default function App() {
         });
       }
 
+      if (txModalDefaults.recurringId) {
+        batch.update(doc(db, 'recurringPayments', txModalDefaults.recurringId), {
+          lastPaidMonth: values.date.slice(0, 7),
+          updatedAt: nowIso,
+        });
+      }
+
       await batch.commit();
       setTxModalOpen(false);
     } catch (err) {
@@ -804,20 +868,159 @@ export default function App() {
     return { income, expense, debtPaid, netFlow, expenseByCategory, slices };
   }, [monthTransactions]);
 
-  const upcomingPayments = useMemo(() => {
-    return products
-      .filter((p) => p.type !== 'account' && p.dueDay && p.balance > 0)
-      .map((p) => ({
-        product: p,
-        bank: bankMap.get(p.bankId),
-        daysLeft: daysUntilDayOfMonth(p.dueDay!),
-        suggestedAmount:
-          p.type === 'loan' && p.monthlyInstallment
-            ? Math.min(p.monthlyInstallment, p.balance)
-            : p.balance,
-      }))
-      .sort((a, b) => a.daysLeft - b.daysLeft);
-  }, [products, bankMap]);
+  const handleUpdateNotificationSettings = async (enabled: boolean, remindDays: number) => {
+    setNotificationsEnabled(enabled);
+    setDefaultRemindDaysBefore(remindDays);
+    const activeUser = await requireUserForSave();
+    if (!activeUser) return;
+    try {
+      await setDoc(
+        doc(db, 'userSettings', activeUser.uid),
+        {
+          ownerId: activeUser.uid,
+          theme,
+          currency,
+          monthlyIncomeTarget,
+          notificationsEnabled: enabled,
+          defaultRemindDaysBefore: remindDays,
+          displayName: (activeUser.displayName || '').slice(0, 100),
+          updatedAt: new Date().toISOString(),
+        },
+        { merge: true }
+      );
+    } catch (err) {
+      setErrorBanner('Bildirim ayarları kaydedilirken hata oluştu.');
+      handleFirestoreError(err, OperationType.WRITE, `userSettings/${activeUser.uid}`);
+    }
+  };
+
+  const handleSaveRecurring = async (values: RecurringPaymentFormValues) => {
+    const activeUser = await requireUserForSave();
+    if (!activeUser) return;
+    setSaving(true);
+    setErrorBanner(null);
+    const nowIso = new Date().toISOString();
+
+    const payload: Record<string, unknown> = {
+      ownerId: activeUser.uid,
+      title: values.title,
+      category: values.category,
+      amount: values.amount,
+      currency: values.currency,
+      dueDay: values.dueDay,
+      remindDaysBefore: values.remindDaysBefore,
+      isActive: values.isActive,
+      updatedAt: nowIso,
+    };
+    if (values.productId) payload.productId = values.productId;
+    if (values.bankId) payload.bankId = values.bankId;
+    if (values.notes) payload.notes = values.notes;
+
+    try {
+      if (editingRecurring) {
+        await updateDoc(doc(db, 'recurringPayments', editingRecurring.id), payload);
+      } else {
+        await addDoc(collection(db, 'recurringPayments'), {
+          ...payload,
+          createdAt: nowIso,
+        });
+      }
+      setRecurringModalOpen(false);
+      setEditingRecurring(null);
+    } catch (err) {
+      setErrorBanner('Sabit ödeme hatırlatıcısı kaydedilirken hata oluştu.');
+      handleFirestoreError(err, OperationType.WRITE, 'recurringPayments');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteRecurring = async (item: RecurringPayment) => {
+    if (!window.confirm(`"${item.title}" hatırlatıcısını silmek istiyor musunuz?`)) return;
+    const activeUser = await requireUserForSave();
+    if (!activeUser) return;
+    try {
+      await deleteDoc(doc(db, 'recurringPayments', item.id));
+    } catch (err) {
+      setErrorBanner('Sabit ödeme silinirken hata oluştu.');
+      handleFirestoreError(err, OperationType.DELETE, `recurringPayments/${item.id}`);
+    }
+  };
+
+  const handleToggleRecurringActive = async (item: RecurringPayment) => {
+    const activeUser = await requireUserForSave();
+    if (!activeUser) return;
+    try {
+      await updateDoc(doc(db, 'recurringPayments', item.id), {
+        isActive: !item.isActive,
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      setErrorBanner('Hatırlatıcı durumu güncellenemedi.');
+      handleFirestoreError(err, OperationType.UPDATE, `recurringPayments/${item.id}`);
+    }
+  };
+
+  const unifiedReminders = useMemo(
+    () => buildUnifiedReminders(products, recurringPayments, banks, defaultRemindDaysBefore),
+    [products, recurringPayments, banks, defaultRemindDaysBefore]
+  );
+
+  const dueAlerts = useMemo(
+    () => unifiedReminders.filter((r) => r.isDueAlert && !r.isPaidThisMonth),
+    [unifiedReminders]
+  );
+
+  // Automatic 1-day-before device notification dispatch (on load, data change, tab return, and every 30 min)
+  useEffect(() => {
+    if (!user || !notificationsEnabled || dueAlerts.length === 0) return;
+
+    const triggerCheck = () => {
+      void dispatchDueNotifications(unifiedReminders, notificationsEnabled);
+    };
+
+    triggerCheck();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') triggerCheck();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    const intervalId = window.setInterval(triggerCheck, 30 * 60 * 1000);
+
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.clearInterval(intervalId);
+    };
+  }, [user, notificationsEnabled, unifiedReminders, dueAlerts.length]);
+
+  const handlePayReminder = (item: UnifiedPaymentReminder) => {
+    if (item.product) {
+      openQuickPay(item.product);
+      return;
+    }
+    if (item.recurring) {
+      const mappedCategory =
+        item.recurring.category === 'Kira' || item.recurring.category === 'Aidat'
+          ? 'Kira & Aidat'
+          : item.recurring.category.includes('Fatura') ||
+            item.recurring.category === 'İnternet & Telefon'
+          ? 'Faturalar'
+          : item.recurring.category === 'Eğitim / Okul'
+          ? 'Eğitim'
+          : item.recurring.category === 'Abonelik'
+          ? 'Eğlence & Abonelik'
+          : 'Diğer';
+      setTxModalDefaults({
+        kind: 'expense',
+        amount: item.recurring.amount,
+        title: item.recurring.title,
+        category: mappedCategory,
+        productId: item.recurring.productId,
+        recurringId: item.recurring.id,
+      });
+      setTxModalOpen(true);
+    }
+  };
 
   const bankSummaryList = useMemo(() => {
     return banks.map((b) => {
@@ -947,6 +1150,8 @@ export default function App() {
                 ? monthTransactions.length
                 : item.id === 'budgets'
                 ? monthBudgetLimits.length
+                : item.id === 'reminders'
+                ? dueAlerts.length
                 : null;
             return (
               <button
@@ -1011,6 +1216,18 @@ export default function App() {
             >
               <Plus size={16} />
               İşlem Ekle
+            </button>
+
+            <button
+              id="notifications-bell-btn"
+              type="button"
+              className="icon-btn bell-btn"
+              title="Ödeme Hatırlatıcıları ve Bildirimler"
+              aria-label="Ödeme Hatırlatıcıları ve Bildirimler"
+              onClick={() => setActiveTab('reminders')}
+            >
+              {dueAlerts.length > 0 ? <BellRing size={17} className="text-warning" /> : <Bell size={17} />}
+              {dueAlerts.length > 0 && <span className="bell-badge">{dueAlerts.length}</span>}
             </button>
 
             <button
@@ -1109,6 +1326,53 @@ export default function App() {
               >
                 Kapat
               </button>
+            </div>
+          )}
+
+          {/* Urgent 1-Day-Before / Today Payment Alert Banner */}
+          {dueAlerts.length > 0 && activeTab !== 'reminders' && (
+            <div className="banner banner-reminder no-print" role="status">
+              <div className="banner-info">
+                <div className="banner-icon">
+                  <BellRing size={18} />
+                </div>
+                <div>
+                  <h2 className="banner-title">
+                    {dueAlerts.length === 1
+                      ? `${dueAlerts[0].daysLeft === 0 ? 'Bugün Ödeme Günü' : dueAlerts[0].daysLeft === 1 ? 'Yarın Ödeme Günü' : `${dueAlerts[0].daysLeft} Gün Kaldı`}: ${dueAlerts[0].title}`
+                      : `${dueAlerts.length} Yaklaşan Ödemeniz Var`}
+                  </h2>
+                  <p className="banner-desc">
+                    {dueAlerts
+                      .slice(0, 3)
+                      .map(
+                        (a) =>
+                          `${a.title} (${formatMoney(a.amount, a.currency)} — ${
+                            a.daysLeft === 0 ? 'Bugün' : a.daysLeft === 1 ? 'Yarın' : `${a.daysLeft} gün`
+                          })`
+                      )
+                      .join(' • ')}
+                  </p>
+                </div>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                {dueAlerts.length === 1 && (
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    onClick={() => handlePayReminder(dueAlerts[0])}
+                  >
+                    Hemen Öde
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  onClick={() => setActiveTab('reminders')}
+                >
+                  Tüm Hatırlatıcılar →
+                </button>
+              </div>
             </div>
           )}
 
@@ -1353,49 +1617,69 @@ export default function App() {
                   <div className="panel-header">
                     <div>
                       <h2 className="panel-title">Yaklaşan Ödemeler</h2>
-                      <p className="panel-subtitle">Kredi taksiti, kart ve KMH günleri</p>
+                      <p className="panel-subtitle">Kredi, kart, KMH, kira, aidat ve faturalar</p>
                     </div>
-                    <CalendarClock size={18} style={{ color: 'var(--text-muted)' }} />
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-ghost"
+                      onClick={() => setActiveTab('reminders')}
+                    >
+                      Hatırlatıcılar →
+                    </button>
                   </div>
                   <div className="panel-body">
-                    {upcomingPayments.length === 0 ? (
+                    {unifiedReminders.filter((r) => !r.isPaidThisMonth).length === 0 ? (
                       <div className="empty-state" style={{ padding: '18px 8px' }}>
                         <p className="empty-desc">
-                          Yaklaşan kredi, kredi kartı veya KMH ödemeniz bulunmuyor.
+                          Yaklaşan kredi, kredi kartı, KMH, kira veya aidat ödemeniz bulunmuyor.
                         </p>
                       </div>
                     ) : (
-                      upcomingPayments.slice(0, 5).map(({ product, bank, daysLeft, suggestedAmount }) => (
-                        <div key={product.id} className="due-row">
-                          <div style={{ minWidth: 0 }}>
-                            <div style={{ fontSize: 13.5, fontWeight: 700 }}>{product.name}</div>
-                            <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
-                              {bank?.name || 'Banka'} • Her ayın {product.dueDay}. günü
-                            </div>
-                          </div>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
-                            <div style={{ textAlign: 'right' }}>
-                              <div className="mono" style={{ fontSize: 13, fontWeight: 700 }}>
-                                {formatMoney(suggestedAmount, product.currency)}
+                      unifiedReminders
+                        .filter((r) => !r.isPaidThisMonth)
+                        .slice(0, 5)
+                        .map((item) => (
+                          <div
+                            key={item.id}
+                            className={`due-row ${item.isDueAlert ? 'due-row-alert' : ''}`}
+                          >
+                            <div style={{ minWidth: 0 }}>
+                              <div style={{ fontSize: 13.5, fontWeight: 700 }}>{item.title}</div>
+                              <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                                {item.sourceLabel} • {item.subtitle}
                               </div>
-                              <span
-                                className={`due-pill ${
-                                  daysLeft <= 3 ? 'urgent' : daysLeft <= 7 ? 'soon' : 'normal'
-                                }`}
-                              >
-                                {daysLeft === 0 ? 'Bugün' : `${daysLeft} gün`}
-                              </span>
                             </div>
-                            <button
-                              type="button"
-                              className="btn btn-sm"
-                              onClick={() => openQuickPay(product)}
-                            >
-                              Öde
-                            </button>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
+                              <div style={{ textAlign: 'right' }}>
+                                <div className="mono" style={{ fontSize: 13, fontWeight: 700 }}>
+                                  {formatMoney(item.amount, item.currency)}
+                                </div>
+                                <span
+                                  className={`due-pill ${
+                                    item.daysLeft <= 1
+                                      ? 'urgent'
+                                      : item.daysLeft <= 5
+                                      ? 'soon'
+                                      : 'normal'
+                                  }`}
+                                >
+                                  {item.daysLeft === 0
+                                    ? 'Bugün'
+                                    : item.daysLeft === 1
+                                    ? 'Yarın'
+                                    : `${item.daysLeft} gün`}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                onClick={() => handlePayReminder(item)}
+                              >
+                                Öde
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ))
+                        ))
                     )}
                   </div>
                 </section>
@@ -2402,12 +2686,37 @@ export default function App() {
               currency={currency}
             />
           )}
+
+          {/* ==================== TAB 7: REMINDERS ==================== */}
+          {activeTab === 'reminders' && (
+            <RemindersView
+              reminders={unifiedReminders}
+              recurringPayments={recurringPayments}
+              currency={currency}
+              notificationsEnabled={notificationsEnabled}
+              defaultRemindDaysBefore={defaultRemindDaysBefore}
+              onUpdateNotificationSettings={handleUpdateNotificationSettings}
+              onAddRecurring={(presetCategory, presetTitle) => {
+                setEditingRecurring(null);
+                setRecurringDefaults({ category: presetCategory, title: presetTitle });
+                setRecurringModalOpen(true);
+              }}
+              onEditRecurring={(item) => {
+                setEditingRecurring(item);
+                setRecurringDefaults({});
+                setRecurringModalOpen(true);
+              }}
+              onDeleteRecurring={handleDeleteRecurring}
+              onToggleRecurringActive={handleToggleRecurringActive}
+              onPayReminder={handlePayReminder}
+            />
+          )}
         </main>
       </div>
 
       {/* Mobile Bottom Navigation */}
       <nav className="mobile-nav" aria-label="Mobil Menü">
-        {NAV_ITEMS.map((item) => (
+        {NAV_ITEMS.filter((item) => item.showInMobileBar).map((item) => (
           <button
             key={item.id}
             type="button"
@@ -2465,6 +2774,8 @@ export default function App() {
         products={products}
         defaultKind={txModalDefaults.kind}
         defaultTargetProductId={txModalDefaults.targetProductId}
+        defaultProductId={txModalDefaults.productId}
+        defaultCategory={txModalDefaults.category}
         defaultAmount={txModalDefaults.amount}
         defaultTitle={txModalDefaults.title}
         saving={saving}
@@ -2482,6 +2793,22 @@ export default function App() {
           setEditingBudget(null);
         }}
         onSubmit={handleSaveBudgetLimit}
+      />
+
+      <RecurringPaymentModal
+        open={recurringModalOpen}
+        banks={banks}
+        products={products}
+        initial={editingRecurring}
+        defaultCategory={recurringDefaults.category}
+        defaultTitle={recurringDefaults.title}
+        defaultRemindDaysBefore={defaultRemindDaysBefore}
+        saving={saving}
+        onClose={() => {
+          setRecurringModalOpen(false);
+          setEditingRecurring(null);
+        }}
+        onSubmit={handleSaveRecurring}
       />
 
       <InstallGuideModal

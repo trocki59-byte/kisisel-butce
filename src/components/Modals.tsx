@@ -7,6 +7,7 @@ import {
   INCOME_CATEGORIES,
   LOAN_SUBTYPE_LABELS,
   PRODUCT_TYPE_LABELS,
+  RECURRING_PAYMENT_CATEGORIES,
   TURKISH_BANK_PRESETS,
   type AccountSubType,
   type Bank,
@@ -15,6 +16,7 @@ import {
   type FinancialProduct,
   type LoanSubType,
   type ProductType,
+  type RecurringPayment,
   type TransactionKind,
 } from '../types';
 import { getTodayISO } from '../utils/format';
@@ -755,6 +757,8 @@ interface TransactionModalProps {
   products: FinancialProduct[];
   defaultKind?: TransactionKind;
   defaultTargetProductId?: string;
+  defaultProductId?: string;
+  defaultCategory?: string;
   defaultAmount?: number;
   defaultTitle?: string;
   saving: boolean;
@@ -768,6 +772,8 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
   products,
   defaultKind = 'expense',
   defaultTargetProductId,
+  defaultProductId,
+  defaultCategory,
   defaultAmount,
   defaultTitle,
   saving,
@@ -804,31 +810,32 @@ export const TransactionModal: React.FC<TransactionModalProps> = ({
     setError('');
 
     if (defaultKind === 'income') {
-      setCategory(INCOME_CATEGORIES[0]);
-      setProductId(depositAccounts[0]?.id || '');
+      setCategory(defaultCategory || INCOME_CATEGORIES[0]);
+      setProductId(defaultProductId || depositAccounts[0]?.id || '');
       setTargetProductId('');
     } else if (defaultKind === 'expense') {
-      setCategory(EXPENSE_CATEGORIES[0]);
-      setProductId(spendingSources[0]?.id || '');
+      setCategory(defaultCategory || EXPENSE_CATEGORIES[0]);
+      setProductId(defaultProductId || spendingSources[0]?.id || '');
       setTargetProductId('');
     } else if (defaultKind === 'debt_payment') {
       const target =
         products.find((p) => p.id === defaultTargetProductId) || debtProducts[0] || null;
       setCategory(
-        target?.type === 'loan'
-          ? 'Kredi Taksit Ödemesi'
-          : target?.type === 'kmh'
-          ? 'KMH Ödemesi'
-          : 'Kredi Kartı Ödemesi'
+        defaultCategory ||
+          (target?.type === 'loan'
+            ? 'Kredi Taksit Ödemesi'
+            : target?.type === 'kmh'
+            ? 'KMH Ödemesi'
+            : 'Kredi Kartı Ödemesi')
       );
-      setProductId(depositAccounts[0]?.id || '');
+      setProductId(defaultProductId || depositAccounts[0]?.id || '');
       setTargetProductId(target?.id || '');
     } else {
       setCategory('Hesaplar Arası Transfer');
-      setProductId(depositAccounts[0]?.id || '');
+      setProductId(defaultProductId || depositAccounts[0]?.id || '');
       setTargetProductId(depositAccounts[1]?.id || '');
     }
-  }, [open, defaultKind, defaultTargetProductId, defaultAmount, defaultTitle]);
+  }, [open, defaultKind, defaultTargetProductId, defaultProductId, defaultCategory, defaultAmount, defaultTitle]);
 
   if (!open) return null;
 
@@ -1265,6 +1272,298 @@ export const InstallGuideModal: React.FC<InstallGuideModalProps> = ({
             Anladım
           </button>
         </div>
+      </div>
+    </div>
+  );
+};
+
+/* ======================== RECURRING PAYMENT MODAL ======================== */
+export interface RecurringPaymentFormValues {
+  title: string;
+  category: string;
+  amount: number;
+  currency: CurrencyCode;
+  dueDay: number;
+  remindDaysBefore: number;
+  productId?: string;
+  bankId?: string;
+  isActive: boolean;
+  notes?: string;
+}
+
+interface RecurringPaymentModalProps {
+  open: boolean;
+  banks: Bank[];
+  products: FinancialProduct[];
+  initial?: RecurringPayment | null;
+  defaultCategory?: string;
+  defaultTitle?: string;
+  defaultRemindDaysBefore?: number;
+  saving: boolean;
+  onClose: () => void;
+  onSubmit: (values: RecurringPaymentFormValues) => Promise<void>;
+}
+
+export const RecurringPaymentModal: React.FC<RecurringPaymentModalProps> = ({
+  open,
+  banks,
+  products,
+  initial,
+  defaultCategory,
+  defaultTitle,
+  defaultRemindDaysBefore = 1,
+  saving,
+  onClose,
+  onSubmit,
+}) => {
+  const [title, setTitle] = useState('');
+  const [category, setCategory] = useState<string>(RECURRING_PAYMENT_CATEGORIES[0]);
+  const [amount, setAmount] = useState('');
+  const [currency, setCurrency] = useState<CurrencyCode>('TRY');
+  const [dueDay, setDueDay] = useState('1');
+  const [remindDaysBefore, setRemindDaysBefore] = useState('1');
+  const [productId, setProductId] = useState('');
+  const [isActive, setIsActive] = useState(true);
+  const [notes, setNotes] = useState('');
+  const [error, setError] = useState('');
+
+  const spendingSources = products.filter(
+    (p) => p.type === 'account' || p.type === 'credit_card' || p.type === 'kmh'
+  );
+  const bankNameOf = (bId: string) => banks.find((b) => b.id === bId)?.name || 'Banka';
+
+  useEffect(() => {
+    if (!open) return;
+    setTitle(initial?.title || defaultTitle || '');
+    setCategory(initial?.category || defaultCategory || RECURRING_PAYMENT_CATEGORIES[0]);
+    setAmount(initial ? String(initial.amount) : '');
+    setCurrency(initial?.currency || 'TRY');
+    setDueDay(initial ? String(initial.dueDay) : '1');
+    setRemindDaysBefore(
+      initial !== undefined && initial !== null
+        ? String(initial.remindDaysBefore)
+        : String(defaultRemindDaysBefore)
+    );
+    setProductId(initial?.productId || '');
+    setIsActive(initial ? initial.isActive : true);
+    setNotes(initial?.notes || '');
+    setError('');
+  }, [open, initial, defaultCategory, defaultTitle, defaultRemindDaysBefore]);
+
+  if (!open) return null;
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const numericAmount = Number(amount.replace(',', '.'));
+    if (!title.trim()) {
+      setError('Lütfen ödeme adını girin (örn: Ev Kirası, Site Aidatı).');
+      return;
+    }
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
+      setError('Lütfen 0’dan büyük geçerli bir tutar girin.');
+      return;
+    }
+    const parsedDue = Math.min(31, Math.max(1, Math.round(Number(dueDay) || 1)));
+    const parsedRemind = Math.min(7, Math.max(0, Math.round(Number(remindDaysBefore) || 0)));
+    const linkedProd = products.find((p) => p.id === productId);
+
+    setError('');
+    await onSubmit({
+      title: title.trim().slice(0, 100),
+      category: category.trim().slice(0, 60),
+      amount: numericAmount,
+      currency,
+      dueDay: parsedDue,
+      remindDaysBefore: parsedRemind,
+      productId: productId || undefined,
+      bankId: linkedProd?.bankId || undefined,
+      isActive,
+      notes: notes.trim().slice(0, 300) || undefined,
+    });
+  };
+
+  return (
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="rec-modal-title"
+    >
+      <div className="modal-card">
+        <div className="modal-header">
+          <h2 id="rec-modal-title" className="modal-title">
+            {initial ? 'Sabit Ödemeyi Düzenle' : 'Sabit Ödeme & Hatırlatıcı Ekle'}
+          </h2>
+          <button type="button" className="icon-btn icon-btn-sm" onClick={onClose} aria-label="Kapat">
+            <X size={16} />
+          </button>
+        </div>
+
+        <form onSubmit={handleSubmit}>
+          <div className="modal-body">
+            {!initial && (
+              <div className="field">
+                <label>Hızlı Seçim</label>
+                <div className="preset-chips">
+                  {[
+                    ['Kira', 'Ev Kirası'],
+                    ['Aidat', 'Site Aidatı'],
+                    ['Elektrik Faturası', 'Elektrik Faturası'],
+                    ['Doğalgaz Faturası', 'Doğalgaz Faturası'],
+                    ['İnternet & Telefon', 'Ev İnterneti'],
+                    ['Sigorta & Kasko', 'Araç Kasko / Sigorta'],
+                  ].map(([cat, label]) => (
+                    <button
+                      key={label}
+                      type="button"
+                      className="preset-chip"
+                      onClick={() => {
+                        setCategory(cat);
+                        setTitle(label);
+                      }}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="form-grid">
+              <div className="field full">
+                <label htmlFor="rec-title-input">Ödeme Adı</label>
+                <input
+                  id="rec-title-input"
+                  className="input"
+                  type="text"
+                  maxLength={100}
+                  placeholder="Örn: Ev Kirası, Site Aidatı, Fiber İnternet"
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="rec-category-select">Kategori</label>
+                <select
+                  id="rec-category-select"
+                  className="select"
+                  value={category}
+                  onChange={(e) => setCategory(e.target.value)}
+                >
+                  {RECURRING_PAYMENT_CATEGORIES.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="rec-currency-select">Para Birimi</label>
+                <select
+                  id="rec-currency-select"
+                  className="select"
+                  value={currency}
+                  onChange={(e) => setCurrency(e.target.value as CurrencyCode)}
+                >
+                  <option value="TRY">TRY (₺)</option>
+                  <option value="USD">USD ($)</option>
+                  <option value="EUR">EUR (€)</option>
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="rec-amount-input">Aylık Tutar</label>
+                <input
+                  id="rec-amount-input"
+                  className="input mono"
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  placeholder="Örn: 19500"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="field">
+                <label htmlFor="rec-due-input">Her Ayın Ödeme Günü (1-31)</label>
+                <input
+                  id="rec-due-input"
+                  className="input mono"
+                  type="number"
+                  min="1"
+                  max="31"
+                  value={dueDay}
+                  onChange={(e) => setDueDay(e.target.value)}
+                  required
+                />
+              </div>
+
+              <div className="field full">
+                <label htmlFor="rec-remind-select">Bildirim Zamanı</label>
+                <select
+                  id="rec-remind-select"
+                  className="select"
+                  value={remindDaysBefore}
+                  onChange={(e) => setRemindDaysBefore(e.target.value)}
+                >
+                  <option value="1">1 gün önce (Varsayılan)</option>
+                  <option value="2">2 gün önce</option>
+                  <option value="3">3 gün önce</option>
+                  <option value="5">5 gün önce</option>
+                  <option value="0">Ödeme günü</option>
+                </select>
+              </div>
+
+              <div className="field full">
+                <label htmlFor="rec-source-select">Ödeme Yapılacak Hesap / Kart (İsteğe bağlı)</label>
+                <select
+                  id="rec-source-select"
+                  className="select"
+                  value={productId}
+                  onChange={(e) => setProductId(e.target.value)}
+                >
+                  <option value="">Hesap bağlamadan takip et</option>
+                  {spendingSources.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {bankNameOf(p.bankId)} — {p.name} ({PRODUCT_TYPE_LABELS[p.type]})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field full">
+                <label htmlFor="rec-notes-input">Not (İsteğe bağlı)</label>
+                <input
+                  id="rec-notes-input"
+                  className="input"
+                  type="text"
+                  maxLength={300}
+                  placeholder="IBAN, abone no veya açıklama..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
+            </div>
+
+            {error && (
+              <div style={{ color: 'var(--danger)', fontSize: 13, fontWeight: 600 }}>{error}</div>
+            )}
+          </div>
+
+          <div className="modal-footer">
+            <button type="button" className="btn" onClick={onClose}>
+              İptal
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={saving}>
+              {saving ? 'Kaydediliyor...' : initial ? 'Güncelle' : 'Hatırlatıcı Ekle'}
+            </button>
+          </div>
+        </form>
       </div>
     </div>
   );

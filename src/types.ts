@@ -11,8 +11,41 @@ export interface UserSettings {
   currency: CurrencyCode;
   monthlyIncomeTarget?: number;
   displayName?: string;
+  notificationsEnabled?: boolean;
+  defaultRemindDaysBefore?: number;
   updatedAt: string;
 }
+
+export interface RecurringPayment {
+  id: string;
+  ownerId: string;
+  title: string;
+  category: string;
+  amount: number;
+  currency: CurrencyCode;
+  dueDay: number; // 1-31
+  remindDaysBefore: number; // 0-7 (default 1)
+  productId?: string;
+  bankId?: string;
+  isActive: boolean;
+  lastPaidMonth?: string; // YYYY-MM
+  notes?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export const RECURRING_PAYMENT_CATEGORIES = [
+  'Kira',
+  'Aidat',
+  'Elektrik Faturası',
+  'Su Faturası',
+  'Doğalgaz Faturası',
+  'İnternet & Telefon',
+  'Sigorta & Kasko',
+  'Abonelik',
+  'Eğitim / Okul',
+  'Diğer Sabit Ödeme',
+] as const;
 
 export interface Bank {
   id: string;

@@ -2,7 +2,7 @@
   "entities": {
     "UserSettings": {
       "title": "User Settings",
-      "description": "User preferences including dark/light theme, default currency, and monthly income goal persisted per authenticated user.",
+      "description": "User preferences including dark/light theme, default currency, monthly income goal, and payment notification preferences persisted per authenticated user.",
       "type": "object",
       "properties": {
         "ownerId": {
@@ -28,6 +28,14 @@
           "type": "string",
           "description": "Optional display name",
           "maxLength": 100
+        },
+        "notificationsEnabled": {
+          "type": "boolean",
+          "description": "Whether payment due reminders are enabled"
+        },
+        "defaultRemindDaysBefore": {
+          "type": "number",
+          "description": "Default number of days before due date to send reminders (0-7, default 1)"
         },
         "updatedAt": {
           "type": "string",
@@ -282,12 +290,86 @@
         }
       },
       "required": ["ownerId", "category", "monthlyLimit", "month", "createdAt", "updatedAt"]
+    },
+    "RecurringPayment": {
+      "title": "Recurring Payment",
+      "description": "Monthly fixed payment such as rent (kira), HOA dues (aidat), utilities, or subscriptions with automatic pre-due notification reminders.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "title": {
+          "type": "string",
+          "description": "Payment label (e.g., Ev Kirası, Site Aidatı)",
+          "maxLength": 100
+        },
+        "category": {
+          "type": "string",
+          "description": "Recurring payment category",
+          "maxLength": 60
+        },
+        "amount": {
+          "type": "number",
+          "description": "Monthly payment amount"
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency code",
+          "enum": ["TRY", "USD", "EUR"]
+        },
+        "dueDay": {
+          "type": "number",
+          "description": "Day of month payment is due (1-31)"
+        },
+        "remindDaysBefore": {
+          "type": "number",
+          "description": "Days before dueDay to trigger reminder (0-7, default 1)"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Optional payment source product ID",
+          "maxLength": 128
+        },
+        "bankId": {
+          "type": "string",
+          "description": "Optional related bank ID",
+          "maxLength": 128
+        },
+        "isActive": {
+          "type": "boolean",
+          "description": "Whether reminders are active for this payment"
+        },
+        "lastPaidMonth": {
+          "type": "string",
+          "description": "Last paid month in YYYY-MM format",
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 update timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "title", "category", "amount", "currency", "dueDay", "remindDaysBefore", "isActive", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
     "/userSettings/{userId}": {
       "schema": "UserSettings",
-      "description": "Per-user theme, currency, and income target settings"
+      "description": "Per-user theme, currency, income target, and notification preferences"
     },
     "/banks/{bankId}": {
       "schema": "Bank",
@@ -304,6 +386,10 @@
     "/budgetLimits/{limitId}": {
       "schema": "BudgetLimit",
       "description": "Monthly category budget limits"
+    },
+    "/recurringPayments/{paymentId}": {
+      "schema": "RecurringPayment",
+      "description": "Monthly fixed payments (rent, dues, utilities, subscriptions) with pre-due reminders"
     }
   }
 }

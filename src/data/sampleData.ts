@@ -174,15 +174,6 @@ export async function seedStarterPortfolio(ownerId: string): Promise<void> {
     },
   ];
 
-  sampleTxs.forEach((tx, idx) => {
-    const txRef = doc(db, 'transactions', `${ownerId.slice(0, 8)}_tx_${Date.now()}_${idx}`);
-    batch.set(txRef, {
-      ownerId,
-      ...tx,
-      createdAt: nowIso,
-    });
-  });
-
   const sampleLimits = [
     { category: 'Market', monthlyLimit: 12000 },
     { category: 'Kira & Aidat', monthlyLimit: 22000 },
@@ -206,6 +197,61 @@ export async function seedStarterPortfolio(ownerId: string): Promise<void> {
   try {
     await batch.commit();
   } catch (err) {
-    handleFirestoreError(err, OperationType.WRITE, 'batch/seedStarterPortfolio');
+    handleFirestoreError(err, OperationType.WRITE, 'batch/seedStarterPortfolio-part1');
+  }
+
+  const batch2 = writeBatch(db);
+
+  sampleTxs.forEach((tx, idx) => {
+    const txRef = doc(db, 'transactions', `${ownerId.slice(0, 8)}_tx_${Date.now()}_${idx}`);
+    batch2.set(txRef, {
+      ownerId,
+      ...tx,
+      createdAt: nowIso,
+    });
+  });
+
+  const tomorrowDay = new Date(Date.now() + 86_400_000).getDate();
+  const sampleRecurring = [
+    {
+      title: 'Ev Kirası',
+      category: 'Kira',
+      amount: 19500,
+      currency: 'TRY',
+      dueDay: tomorrowDay,
+      remindDaysBefore: 1,
+      productId: prodMaasRef.id,
+      bankId: bankGarantiRef.id,
+      isActive: true,
+      notes: 'Her ay 1 gün önce hatırlat',
+    },
+    {
+      title: 'Site Aidatı',
+      category: 'Aidat',
+      amount: 1850,
+      currency: 'TRY',
+      dueDay: 10,
+      remindDaysBefore: 1,
+      productId: prodMaasRef.id,
+      bankId: bankGarantiRef.id,
+      isActive: true,
+      notes: 'Apartman yönetimi aylık aidatı',
+    },
+  ];
+
+  sampleRecurring.forEach((rec, idx) => {
+    const recRef = doc(db, 'recurringPayments', `${ownerId.slice(0, 8)}_rec_${Date.now()}_${idx}`);
+    batch2.set(recRef, {
+      ownerId,
+      ...rec,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    });
+  });
+
+  try {
+    await batch2.commit();
+  } catch (err) {
+    handleFirestoreError(err, OperationType.WRITE, 'batch/seedStarterPortfolio-part2');
   }
 }

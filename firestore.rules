@@ -3,16 +3,17 @@ rules_version = '2';
 // Assumed Data Model:
 // - Collection userSettings (ID: {userId} == auth.uid):
 //   fields: ownerId (string, immutable, <=128), theme ('light'|'dark'), currency ('TRY'|'USD'|'EUR'),
-//   monthlyIncomeTarget (optional number 0..1e9), displayName (optional string <=100), updatedAt (string <=40)
+//   monthlyIncomeTarget (optional number 0..1e9), displayName (optional string <=100),
+//   notificationsEnabled (optional bool), defaultRemindDaysBefore (optional int 0..7), updatedAt (string <=40)
 // - Collection banks (ID: auto/custom):
 //   fields: ownerId (string, immutable, <=128), name (string 1..80), shortCode (string 1..10),
 //   brandColor (hex #RRGGBB), notes (optional string <=300), createdAt (immutable string <=40), updatedAt (string <=40)
 // - Collection financialProducts (ID: auto/custom):
 //   fields: ownerId (string, immutable, <=128), bankId (string <=128, owned Bank),
 //   type ('account'|'loan'|'credit_card'|'kmh'), name (string 1..100), currency ('TRY'|'USD'|'EUR'),
-//   balance (number 0..1e10), optional limit/accountSubType/iban/statementDay/dueDay/lastFourDigits/
-//   principalAmount/monthlyInstallment/totalInstallments/paidInstallments/interestRate/loanSubType/notes,
-//   createdAt (immutable string <=40), updatedAt (string <=40)
+//   balance (number 0..1e10), optional limit/accountSubType/iban/statementDay(int 1..31)/dueDay(int 1..31)/
+//   lastFourDigits/principalAmount/monthlyInstallment/totalInstallments(int 1..360)/paidInstallments(int 0..360)/
+//   interestRate/loanSubType/notes, createdAt (immutable string <=40), updatedAt (string <=40)
 // - Collection transactions (ID: auto/custom):
 //   fields: ownerId (string, immutable, <=128), kind ('income'|'expense'|'debt_payment'|'transfer'),
 //   amount (number >0..1e10), category (string 1..60), title (string 1..120), date (YYYY-MM-DD),
@@ -20,13 +21,19 @@ rules_version = '2';
 // - Collection budgetLimits (ID: auto/custom):
 //   fields: ownerId (string, immutable, <=128), category (string 1..60), monthlyLimit (number >0..1e9),
 //   month (YYYY-MM), createdAt (immutable string <=40), updatedAt (string <=40)
+// - Collection recurringPayments (ID: auto/custom):
+//   fields: ownerId (string, immutable, <=128), title (string 1..100), category (string 1..60),
+//   amount (number >0..1e10), currency ('TRY'|'USD'|'EUR'), dueDay (int 1..31), remindDaysBefore (int 0..7),
+//   isActive (bool), optional productId/bankId (owned refs), optional lastPaidMonth (YYYY-MM),
+//   optional notes (<=300), createdAt (immutable string <=40), updatedAt (string <=40)
 //
 // Access Matrix:
 // - userSettings/{userId}: get/delete: owner(userId); list: denied; create: owner(userId) & ownerId==userId; update: owner(userId), ownerId immutable
 // - banks/{bankId}: get/list/delete: owner(resource.data.ownerId); create: authenticated & ownerId==auth.uid; update: owner, ownerId/createdAt immutable
 // - financialProducts/{productId}: get/list/delete: owner; create/update: owner & ownsBankAfter(bankId), ownerId/createdAt immutable
-// - transactions/{transactionId}: get/list/delete: owner; create/update: owner & owned refs, ownerId/createdAt immutable
+// - transactions/{transactionId}: get/list/delete: owner; create/update: owner & owned refs (unchanged refs allowed on update), ownerId/createdAt immutable
 // - budgetLimits/{limitId}: get/list/delete: owner; create/update: owner, ownerId/createdAt immutable
+// - recurringPayments/{paymentId}: get/list/delete: owner; create/update: owner & owned refs (unchanged refs allowed on update), ownerId/createdAt immutable
 
 service cloud.firestore {
   match /databases/{database}/documents {
@@ -75,6 +82,8 @@ service cloud.firestore {
           'currency',
           'monthlyIncomeTarget',
           'displayName',
+          'notificationsEnabled',
+          'defaultRemindDaysBefore',
           'updatedAt'
         ])
         && data.ownerId is string
@@ -88,7 +97,13 @@ service cloud.firestore {
             && data.monthlyIncomeTarget >= 0
             && data.monthlyIncomeTarget <= 1000000000))
         && (!('displayName' in data)
-          || (data.displayName is string && data.displayName.size() <= 100));
+          || (data.displayName is string && data.displayName.size() <= 100))
+        && (!('notificationsEnabled' in data)
+          || data.notificationsEnabled is bool)
+        && (!('defaultRemindDaysBefore' in data)
+          || (data.defaultRemindDaysBefore is int
+            && data.defaultRemindDaysBefore >= 0
+            && data.defaultRemindDaysBefore <= 7));
     }
 
     function isValidBank(data) {
@@ -184,9 +199,9 @@ service cloud.firestore {
         && (!('iban' in data)
           || (data.iban is string && data.iban.size() <= 34))
         && (!('statementDay' in data)
-          || (data.statementDay is number && data.statementDay >= 1 && data.statementDay <= 31))
+          || (data.statementDay is int && data.statementDay >= 1 && data.statementDay <= 31))
         && (!('dueDay' in data)
-          || (data.dueDay is number && data.dueDay >= 1 && data.dueDay <= 31))
+          || (data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31))
         && (!('lastFourDigits' in data)
           || (data.lastFourDigits is string
             && data.lastFourDigits.size() <= 4
@@ -200,13 +215,16 @@ service cloud.firestore {
             && data.monthlyInstallment >= 0
             && data.monthlyInstallment <= 1000000000))
         && (!('totalInstallments' in data)
-          || (data.totalInstallments is number
+          || (data.totalInstallments is int
             && data.totalInstallments >= 1
             && data.totalInstallments <= 360))
         && (!('paidInstallments' in data)
-          || (data.paidInstallments is number
+          || (data.paidInstallments is int
             && data.paidInstallments >= 0
             && data.paidInstallments <= 360))
+        && (!('paidInstallments' in data)
+          || !('totalInstallments' in data)
+          || data.paidInstallments <= data.totalInstallments)
         && (!('interestRate' in data)
           || (data.interestRate is number && data.interestRate >= 0 && data.interestRate <= 100))
         && (!('loanSubType' in data)
@@ -300,6 +318,69 @@ service cloud.firestore {
         && isValidIsoStamp(data.updatedAt);
     }
 
+    function isValidRecurringPayment(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'title',
+          'category',
+          'amount',
+          'currency',
+          'dueDay',
+          'remindDaysBefore',
+          'isActive',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId',
+          'title',
+          'category',
+          'amount',
+          'currency',
+          'dueDay',
+          'remindDaysBefore',
+          'productId',
+          'bankId',
+          'isActive',
+          'lastPaidMonth',
+          'notes',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.ownerId is string
+        && data.ownerId.size() > 0
+        && data.ownerId.size() <= 128
+        && data.title is string
+        && data.title.size() > 0
+        && data.title.size() <= 100
+        && data.category is string
+        && data.category.size() > 0
+        && data.category.size() <= 60
+        && data.amount is number
+        && data.amount > 0
+        && data.amount <= 10000000000
+        && data.currency in ['TRY', 'USD', 'EUR']
+        && data.dueDay is int
+        && data.dueDay >= 1
+        && data.dueDay <= 31
+        && data.remindDaysBefore is int
+        && data.remindDaysBefore >= 0
+        && data.remindDaysBefore <= 7
+        && data.isActive is bool
+        && isValidIsoStamp(data.createdAt)
+        && isValidIsoStamp(data.updatedAt)
+        && (!('productId' in data)
+          || (data.productId is string && data.productId.size() > 0 && data.productId.size() <= 128))
+        && (!('bankId' in data)
+          || (data.bankId is string && data.bankId.size() > 0 && data.bankId.size() <= 128))
+        && (!('lastPaidMonth' in data)
+          || (data.lastPaidMonth is string
+            && data.lastPaidMonth.size() == 7
+            && data.lastPaidMonth.matches('^[0-9]{4}-[0-9]{2}$')))
+        && (!('notes' in data)
+          || (data.notes is string && data.notes.size() <= 300));
+    }
+
     match /userSettings/{userId} {
       allow get, delete: if isOwner(userId);
       allow list: if false;
@@ -345,9 +426,15 @@ service cloud.firestore {
       allow update: if isDocOwner()
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
         && isValidTransaction(request.resource.data)
-        && (!('bankId' in request.resource.data) || ownsBankAfter(request.resource.data.bankId))
-        && (!('productId' in request.resource.data) || ownsProductAfter(request.resource.data.productId))
-        && (!('targetProductId' in request.resource.data) || ownsProductAfter(request.resource.data.targetProductId));
+        && (!('bankId' in request.resource.data)
+          || (('bankId' in resource.data) && request.resource.data.bankId == resource.data.bankId)
+          || ownsBankAfter(request.resource.data.bankId))
+        && (!('productId' in request.resource.data)
+          || (('productId' in resource.data) && request.resource.data.productId == resource.data.productId)
+          || ownsProductAfter(request.resource.data.productId))
+        && (!('targetProductId' in request.resource.data)
+          || (('targetProductId' in resource.data) && request.resource.data.targetProductId == resource.data.targetProductId)
+          || ownsProductAfter(request.resource.data.targetProductId));
     }
 
     match /budgetLimits/{limitId} {
@@ -358,6 +445,24 @@ service cloud.firestore {
       allow update: if isDocOwner()
         && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
         && isValidBudgetLimit(request.resource.data);
+    }
+
+    match /recurringPayments/{paymentId} {
+      allow get, list, delete: if isDocOwner();
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidRecurringPayment(request.resource.data)
+        && (!('bankId' in request.resource.data) || ownsBankAfter(request.resource.data.bankId))
+        && (!('productId' in request.resource.data) || ownsProductAfter(request.resource.data.productId));
+      allow update: if isDocOwner()
+        && areImmutableFieldsUnchanged(['ownerId', 'createdAt'])
+        && isValidRecurringPayment(request.resource.data)
+        && (!('bankId' in request.resource.data)
+          || (('bankId' in resource.data) && request.resource.data.bankId == resource.data.bankId)
+          || ownsBankAfter(request.resource.data.bankId))
+        && (!('productId' in request.resource.data)
+          || (('productId' in resource.data) && request.resource.data.productId == resource.data.productId)
+          || ownsProductAfter(request.resource.data.productId));
     }
 
     match /{document=**} {
