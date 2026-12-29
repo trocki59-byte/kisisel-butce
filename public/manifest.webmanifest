@@ -1,0 +1,20 @@
+{
+  "name": "Kişisel Bütçe — Banka ve Finans Yönetimi",
+  "short_name": "Kişisel Bütçe",
+  "description": "Bilgisayar ve telefonda gerçek zamanlı senkronize çalışan kişisel bütçe, banka hesapları, kredi, kredi kartı ve KMH yönetimi.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B1117",
+  "theme_color": "#0F766E",
+  "lang": "tr",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

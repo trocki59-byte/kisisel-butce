@@ -1,0 +1,309 @@
+{
+  "entities": {
+    "UserSettings": {
+      "title": "User Settings",
+      "description": "User preferences including dark/light theme, default currency, and monthly income goal persisted per authenticated user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the settings owner",
+          "maxLength": 128
+        },
+        "theme": {
+          "type": "string",
+          "description": "UI color theme preference",
+          "enum": ["light", "dark"]
+        },
+        "currency": {
+          "type": "string",
+          "description": "Primary display currency",
+          "enum": ["TRY", "USD", "EUR"]
+        },
+        "monthlyIncomeTarget": {
+          "type": "number",
+          "description": "Optional planned monthly income target"
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional display name",
+          "maxLength": 100
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 timestamp of last update",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "theme", "currency", "updatedAt"]
+    },
+    "Bank": {
+      "title": "Bank",
+      "description": "A financial institution owned by the user that holds accounts, loans, credit cards, and KMH overdraft lines.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "description": "Bank display name",
+          "maxLength": 80
+        },
+        "shortCode": {
+          "type": "string",
+          "description": "Short bank monogram or code",
+          "maxLength": 10
+        },
+        "brandColor": {
+          "type": "string",
+          "description": "Hex color code for bank visual badge",
+          "pattern": "^#[0-9a-fA-F]{6}$"
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes about the bank",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 update timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "name", "shortCode", "brandColor", "createdAt", "updatedAt"]
+    },
+    "FinancialProduct": {
+      "title": "Financial Product",
+      "description": "A bank account (hesap), loan (kredi), credit card (kredi karti), or KMH overdraft account belonging to a bank.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "bankId": {
+          "type": "string",
+          "description": "ID of the parent Bank document",
+          "maxLength": 128
+        },
+        "type": {
+          "type": "string",
+          "description": "Product category",
+          "enum": ["account", "loan", "credit_card", "kmh"]
+        },
+        "name": {
+          "type": "string",
+          "description": "Product or account label",
+          "maxLength": 100
+        },
+        "currency": {
+          "type": "string",
+          "description": "Currency code",
+          "enum": ["TRY", "USD", "EUR"]
+        },
+        "balance": {
+          "type": "number",
+          "description": "Current balance for deposit accounts, or current debt/used amount for loans, credit cards, and KMH"
+        },
+        "limit": {
+          "type": "number",
+          "description": "Total credit limit for credit cards or KMH accounts"
+        },
+        "accountSubType": {
+          "type": "string",
+          "description": "Deposit account subtype",
+          "enum": ["vadesiz", "vadeli", "altin", "doviz"]
+        },
+        "iban": {
+          "type": "string",
+          "description": "Optional IBAN for bank accounts",
+          "maxLength": 34
+        },
+        "statementDay": {
+          "type": "number",
+          "description": "Statement cutoff day of month (1-31) for credit cards"
+        },
+        "dueDay": {
+          "type": "number",
+          "description": "Payment due day of month (1-31) for credit cards, loans, or KMH"
+        },
+        "lastFourDigits": {
+          "type": "string",
+          "description": "Optional last 4 digits of a credit card",
+          "maxLength": 4
+        },
+        "principalAmount": {
+          "type": "number",
+          "description": "Original loan total/principal amount"
+        },
+        "monthlyInstallment": {
+          "type": "number",
+          "description": "Monthly installment amount for loans"
+        },
+        "totalInstallments": {
+          "type": "number",
+          "description": "Total number of loan installments"
+        },
+        "paidInstallments": {
+          "type": "number",
+          "description": "Number of loan installments paid so far"
+        },
+        "interestRate": {
+          "type": "number",
+          "description": "Monthly interest rate percentage for loans or KMH"
+        },
+        "loanSubType": {
+          "type": "string",
+          "description": "Loan subtype",
+          "enum": ["ihtiyac", "konut", "tasit", "diger"]
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 update timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "bankId", "type", "name", "currency", "balance", "createdAt", "updatedAt"]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "An income, expense, debt payment, or transfer record affecting user budget and bank products.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "kind": {
+          "type": "string",
+          "description": "Transaction kind",
+          "enum": ["income", "expense", "debt_payment", "transfer"]
+        },
+        "amount": {
+          "type": "number",
+          "description": "Positive transaction amount"
+        },
+        "category": {
+          "type": "string",
+          "description": "Budget category name",
+          "maxLength": 60
+        },
+        "title": {
+          "type": "string",
+          "description": "Short transaction description",
+          "maxLength": 120
+        },
+        "date": {
+          "type": "string",
+          "description": "Transaction date in YYYY-MM-DD format",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "productId": {
+          "type": "string",
+          "description": "Primary financial product ID (source account/card/KMH)",
+          "maxLength": 128
+        },
+        "targetProductId": {
+          "type": "string",
+          "description": "Target product ID for debt payments or transfers",
+          "maxLength": 128
+        },
+        "bankId": {
+          "type": "string",
+          "description": "Related bank ID",
+          "maxLength": 128
+        },
+        "notes": {
+          "type": "string",
+          "description": "Optional notes",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "kind", "amount", "category", "title", "date", "createdAt"]
+    },
+    "BudgetLimit": {
+      "title": "Budget Limit",
+      "description": "Monthly category spending limit set by the user.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the owner",
+          "maxLength": 128
+        },
+        "category": {
+          "type": "string",
+          "description": "Expense category name",
+          "maxLength": 60
+        },
+        "monthlyLimit": {
+          "type": "number",
+          "description": "Maximum planned spending for the category in the given month"
+        },
+        "month": {
+          "type": "string",
+          "description": "Target month in YYYY-MM format",
+          "pattern": "^[0-9]{4}-[0-9]{2}$"
+        },
+        "createdAt": {
+          "type": "string",
+          "description": "ISO 8601 creation timestamp",
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "description": "ISO 8601 update timestamp",
+          "maxLength": 40
+        }
+      },
+      "required": ["ownerId", "category", "monthlyLimit", "month", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/userSettings/{userId}": {
+      "schema": "UserSettings",
+      "description": "Per-user theme, currency, and income target settings"
+    },
+    "/banks/{bankId}": {
+      "schema": "Bank",
+      "description": "User-owned banks"
+    },
+    "/financialProducts/{productId}": {
+      "schema": "FinancialProduct",
+      "description": "Bank accounts, loans, credit cards, and KMH overdraft accounts"
+    },
+    "/transactions/{transactionId}": {
+      "schema": "Transaction",
+      "description": "Income, expense, debt payment, and transfer transactions"
+    },
+    "/budgetLimits/{limitId}": {
+      "schema": "BudgetLimit",
+      "description": "Monthly category budget limits"
+    }
+  }
+}
