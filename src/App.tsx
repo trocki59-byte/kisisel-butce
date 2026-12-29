@@ -17,6 +17,7 @@ import {
   ArrowDownLeft,
   ArrowLeftRight,
   ArrowUpRight,
+  BarChart3,
   Building2,
   CalendarClock,
   Check,
@@ -78,6 +79,7 @@ import {
   shiftMonth,
 } from './utils/format';
 import { BankComparisonBars, CategoryDonutChart } from './components/Charts';
+import { ReportsView } from './components/ReportsView';
 import {
   BankModal,
   BudgetLimitModal,
@@ -90,7 +92,7 @@ import {
 } from './components/Modals';
 import { seedStarterPortfolio } from './data/sampleData';
 
-type NavTab = 'overview' | 'banks' | 'products' | 'transactions' | 'budgets';
+type NavTab = 'overview' | 'banks' | 'products' | 'transactions' | 'budgets' | 'reports';
 
 interface BeforeInstallPromptEvent extends Event {
   prompt: () => Promise<void>;
@@ -103,6 +105,7 @@ const NAV_ITEMS: { id: NavTab; label: string; shortLabel: string; icon: React.Re
   { id: 'products', label: 'Hesaplar & Ürünler', shortLabel: 'Ürünler', icon: <CreditCard size={18} /> },
   { id: 'transactions', label: 'İşlemler', shortLabel: 'İşlemler', icon: <Receipt size={18} /> },
   { id: 'budgets', label: 'Bütçe Planı', shortLabel: 'Bütçe', icon: <PieChart size={18} /> },
+  { id: 'reports', label: 'Raporlar', shortLabel: 'Raporlar', icon: <BarChart3 size={18} /> },
 ];
 
 export default function App() {
@@ -2353,6 +2356,18 @@ export default function App() {
                 </section>
               </div>
             </>
+          )}
+
+          {/* ==================== TAB 6: REPORTS ==================== */}
+          {activeTab === 'reports' && (
+            <ReportsView
+              banks={banks}
+              products={products}
+              transactions={transactions}
+              budgetLimits={budgetLimits}
+              selectedMonth={selectedMonth}
+              currency={currency}
+            />
           )}
         </main>
       </div>
