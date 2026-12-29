@@ -1539,7 +1539,7 @@ export default function App() {
 
                 <article className="kpi-card">
                   <div className="kpi-header">
-                    <span className="kpi-label">Toplam Hesap Varlığı</span>
+                    <span className="kpi-label">Toplam Bakiye</span>
                     <span className="kpi-icon emerald">
                       <TrendingUp size={16} />
                     </span>
@@ -1547,24 +1547,19 @@ export default function App() {
                   <div className="kpi-value mono text-positive">
                     {formatMoney(totals.assets, currency)}
                   </div>
+                  <div className="available-balance-line">
+                    <span>Kullanılabilir Bakiye:</span>
+                    <strong className="mono">
+                      {formatMoney(
+                        totals.assets + Math.max(0, totals.totalKmhLimit - totals.kmhDebt),
+                        currency
+                      )}
+                    </strong>
+                  </div>
                   <div className="kpi-sub">
                     <span>
                       {products.filter((p) => p.type === 'account').length} vadesiz/vadeli hesap
                     </span>
-                    {totals.totalKmhLimit > 0 && (
-                      <>
-                        <span>•</span>
-                        <span>
-                          KMH dahil:{' '}
-                          <strong className="mono" style={{ color: 'var(--text-primary)' }}>
-                            {formatMoney(
-                              totals.assets + Math.max(0, totals.totalKmhLimit - totals.kmhDebt),
-                              currency
-                            )}
-                          </strong>
-                        </span>
-                      </>
-                    )}
                   </div>
                 </article>
 
@@ -1922,10 +1917,23 @@ export default function App() {
 
                       <div className="bank-summary-strip">
                         <div className="bank-summary-cell">
-                          <span className="bank-summary-label">Toplam Hesap</span>
+                          <span className="bank-summary-label">Bakiye</span>
                           <span className="bank-summary-val mono text-positive">
                             {formatMoney(bank.assets, currency)}
                           </span>
+                          {(() => {
+                            const bankKmhAvail = bank.products
+                              .filter((k) => k.type === 'kmh')
+                              .reduce((s, k) => s + Math.max(0, (k.limit || 0) - k.balance), 0);
+                            return bankKmhAvail > 0 ? (
+                              <span className="bank-available-sub">
+                                Kullanılabilir:{' '}
+                                <strong className="mono">
+                                  {formatMoney(bank.assets + bankKmhAvail, currency)}
+                                </strong>
+                              </span>
+                            ) : null;
+                          })()}
                         </div>
                         <div className="bank-summary-cell">
                           <span className="bank-summary-label">Toplam Borç</span>
@@ -1960,7 +1968,6 @@ export default function App() {
                               (sum, k) => sum + Math.max(0, (k.limit || 0) - k.balance),
                               0
                             );
-                            const kmhUsed = bankKmhs.reduce((sum, k) => sum + k.balance, 0);
 
                             return (
                               <div key={prod.id} className="bank-product-row">
@@ -1980,7 +1987,7 @@ export default function App() {
                                       {prod.name}
                                     </span>
                                   </div>
-                                  {bankKmhs.length > 0 && (
+                                  {isVadesiz && (
                                     <div
                                       style={{
                                         fontSize: 11.5,
@@ -1988,19 +1995,10 @@ export default function App() {
                                         marginTop: 3,
                                       }}
                                     >
-                                      KMH dahil:{' '}
-                                      <strong className="mono" style={{ color: 'var(--text-secondary)' }}>
+                                      Kullanılabilir Bakiye:{' '}
+                                      <strong className="mono" style={{ color: 'var(--text-primary)' }}>
                                         {formatMoney(prod.balance + kmhAvail, prod.currency)}
                                       </strong>
-                                      {kmhUsed > 0 && (
-                                        <>
-                                          {' '}
-                                          • KMH borcu:{' '}
-                                          <span className="mono text-warning">
-                                            {formatMoney(kmhUsed, prod.currency)}
-                                          </span>
-                                        </>
-                                      )}
                                     </div>
                                   )}
                                 </div>
@@ -2230,10 +2228,10 @@ export default function App() {
                           </div>
                         </div>
 
-                        <div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', fontWeight: 600 }}>
+                        <div className={isVadesizAccount ? 'balance-hero-box' : ''}>
+                          <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 600 }}>
                             {p.type === 'account'
-                              ? 'Güncel Bakiye'
+                              ? 'Bakiye'
                               : p.type === 'credit_card'
                               ? 'Güncel Kart Borcu'
                               : p.type === 'loan'
@@ -2247,19 +2245,19 @@ export default function App() {
                           >
                             {formatMoney(p.balance, p.currency)}
                           </div>
+                          {isVadesizAccount && (
+                            <div className="available-balance-line">
+                              <span>Kullanılabilir Bakiye:</span>
+                              <strong className="mono">
+                                {formatMoney(p.balance + linkedKmhAvail, p.currency)}
+                              </strong>
+                            </div>
+                          )}
                         </div>
 
-                        {/* Linked KMH Breakdown on Vadesiz Accounts */}
+                        {/* Compact Linked KMH Details on Vadesiz Accounts */}
                         {linkedKmhs.length > 0 && (
                           <div className="kmh-linked-box">
-                            <div className="kmh-linked-header">
-                              <span style={{ fontSize: 12, fontWeight: 700, color: 'var(--text-secondary)' }}>
-                                KMH Dahil Kullanılabilir
-                              </span>
-                              <span className="mono text-positive" style={{ fontSize: 14.5, fontWeight: 800 }}>
-                                {formatMoney(p.balance + linkedKmhAvail, p.currency)}
-                              </span>
-                            </div>
                             <div className="kmh-linked-grid">
                               <div className="stat-item">
                                 <span className="stat-label">Kalan KMH Limiti</span>

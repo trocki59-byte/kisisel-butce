@@ -1753,3 +1753,47 @@ a {
   gap: 8px 12px;
   font-size: 12px;
 }
+
+.balance-hero-box {
+  padding: 14px 14px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface-subtle);
+  border: 1px solid var(--border-subtle);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 4px;
+}
+
+.balance-hero-box .product-amount {
+  font-size: 25px;
+  line-height: 1.15;
+}
+
+.available-balance-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 12.5px;
+  color: var(--text-secondary);
+  margin-top: 2px;
+}
+
+.available-balance-line strong {
+  color: var(--text-primary);
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.bank-available-sub {
+  font-size: 11.5px;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.bank-available-sub strong {
+  color: var(--text-primary);
+  font-weight: 700;
+}
