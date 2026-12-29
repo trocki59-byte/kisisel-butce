@@ -322,6 +322,9 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                         <span className="badge badge-account">
                           <CheckCircle2 size={11} />
                           Bu Ay Ödendi
+                          {item.paidAmountThisMonth
+                            ? ` (${formatMoney(item.paidAmountThisMonth, item.currency)})`
+                            : ''}
                         </span>
                       )}
                     </div>
@@ -354,7 +357,7 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                       )}
                     </div>
 
-                    {!item.isPaidThisMonth && (
+                    {!item.isPaidThisMonth ? (
                       <button
                         type="button"
                         className="btn btn-sm btn-primary"
@@ -362,7 +365,15 @@ export const RemindersView: React.FC<RemindersViewProps> = ({
                       >
                         Öde
                       </button>
-                    )}
+                    ) : item.product ? (
+                      <button
+                        type="button"
+                        className="btn btn-sm"
+                        onClick={() => onPayReminder(item)}
+                      >
+                        Ek Öde
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               ))

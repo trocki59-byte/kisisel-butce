@@ -78,6 +78,7 @@ import {
   formatMoney,
   formatMonthLabel,
   getCurrentMonthISO,
+  getUpcomingDueMonthISO,
   shiftMonth,
 } from './utils/format';
 import {
@@ -655,8 +656,12 @@ export default function App() {
       }
 
       if (txModalDefaults.recurringId) {
+        const recItem = recurringPayments.find((r) => r.id === txModalDefaults.recurringId);
+        const targetMonth = recItem
+          ? getUpcomingDueMonthISO(recItem.dueDay)
+          : values.date.slice(0, 7);
         batch.update(doc(db, 'recurringPayments', txModalDefaults.recurringId), {
-          lastPaidMonth: values.date.slice(0, 7),
+          lastPaidMonth: targetMonth,
           updatedAt: nowIso,
         });
       }
@@ -962,8 +967,15 @@ export default function App() {
   };
 
   const unifiedReminders = useMemo(
-    () => buildUnifiedReminders(products, recurringPayments, banks, defaultRemindDaysBefore),
-    [products, recurringPayments, banks, defaultRemindDaysBefore]
+    () =>
+      buildUnifiedReminders(
+        products,
+        recurringPayments,
+        banks,
+        transactions,
+        defaultRemindDaysBefore
+      ),
+    [products, recurringPayments, banks, transactions, defaultRemindDaysBefore]
   );
 
   const dueAlerts = useMemo(

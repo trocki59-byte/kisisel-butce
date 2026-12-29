@@ -1,5 +1,16 @@
-import type { Bank, CurrencyCode, FinancialProduct, RecurringPayment } from '../types';
-import { daysUntilDayOfMonth, formatMoney, getCurrentMonthISO } from './format';
+import type {
+  Bank,
+  CurrencyCode,
+  FinancialProduct,
+  RecurringPayment,
+  Transaction,
+} from '../types';
+import {
+  daysUntilDayOfMonth,
+  formatMoney,
+  getUpcomingDueDate,
+  getUpcomingDueMonthISO,
+} from './format';
 
 export type PaymentReminderSource = 'loan' | 'credit_card' | 'kmh' | 'recurring';
 
@@ -14,22 +25,49 @@ export interface UnifiedPaymentReminder {
   dueDay: number;
   daysLeft: number;
   remindDaysBefore: number;
-  isDueAlert: boolean; // daysLeft <= remindDaysBefore
+  isDueAlert: boolean; // !isPaidThisMonth && daysLeft <= remindDaysBefore
   isPaidThisMonth: boolean;
+  paidAmountThisMonth?: number;
   product?: FinancialProduct;
   recurring?: RecurringPayment;
   bank?: Bank;
+}
+
+function getProductPaidAmountForCycle(
+  productId: string,
+  dueDay: number,
+  transactions: Transaction[]
+): number {
+  const dueDate = getUpcomingDueDate(dueDay);
+  const dueMonth = getUpcomingDueMonthISO(dueDay);
+  const dueTime = dueDate.getTime();
+  const windowStartTime = dueTime - 10 * 86_400_000;
+
+  let paidSum = 0;
+  for (const tx of transactions) {
+    if (tx.kind !== 'debt_payment' || tx.targetProductId !== productId) continue;
+    if (tx.date.startsWith(dueMonth)) {
+      paidSum += tx.amount;
+      continue;
+    }
+    const [y, m, d] = tx.date.split('-').map(Number);
+    const txTime = new Date(y, m - 1, d).getTime();
+    if (txTime >= windowStartTime && txTime <= dueTime) {
+      paidSum += tx.amount;
+    }
+  }
+  return paidSum;
 }
 
 export function buildUnifiedReminders(
   products: FinancialProduct[],
   recurringPayments: RecurringPayment[],
   banks: Bank[],
+  transactions: Transaction[],
   defaultRemindDaysBefore = 1
 ): UnifiedPaymentReminder[] {
   const bankMap = new Map(banks.map((b) => [b.id, b]));
   const productMap = new Map(products.map((p) => [p.id, p]));
-  const currentMonth = getCurrentMonthISO();
   const items: UnifiedPaymentReminder[] = [];
 
   for (const p of products) {
@@ -42,6 +80,8 @@ export function buildUnifiedReminders(
         : p.balance;
     const sourceLabel =
       p.type === 'loan' ? 'Kredi' : p.type === 'credit_card' ? 'Kredi Kartı' : 'KMH';
+    const paidAmountThisMonth = getProductPaidAmountForCycle(p.id, p.dueDay, transactions);
+    const isPaidThisMonth = paidAmountThisMonth > 0;
 
     items.push({
       id: `prod_${p.id}`,
@@ -54,8 +94,9 @@ export function buildUnifiedReminders(
       dueDay: p.dueDay,
       daysLeft,
       remindDaysBefore: defaultRemindDaysBefore,
-      isDueAlert: daysLeft <= defaultRemindDaysBefore,
-      isPaidThisMonth: false,
+      isDueAlert: !isPaidThisMonth && daysLeft <= defaultRemindDaysBefore,
+      isPaidThisMonth,
+      paidAmountThisMonth,
       product: p,
       bank,
     });
@@ -66,7 +107,8 @@ export function buildUnifiedReminders(
     const bank = rec.bankId ? bankMap.get(rec.bankId) : undefined;
     const prod = rec.productId ? productMap.get(rec.productId) : undefined;
     const daysLeft = daysUntilDayOfMonth(rec.dueDay);
-    const isPaidThisMonth = rec.lastPaidMonth === currentMonth;
+    const targetDueMonth = getUpcomingDueMonthISO(rec.dueDay);
+    const isPaidThisMonth = rec.lastPaidMonth === targetDueMonth;
 
     items.push({
       id: `rec_${rec.id}`,
@@ -81,6 +123,7 @@ export function buildUnifiedReminders(
       remindDaysBefore: rec.remindDaysBefore,
       isDueAlert: !isPaidThisMonth && daysLeft <= rec.remindDaysBefore,
       isPaidThisMonth,
+      paidAmountThisMonth: isPaidThisMonth ? rec.amount : 0,
       recurring: rec,
       bank,
     });

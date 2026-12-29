@@ -69,7 +69,7 @@ export function formatDateTR(dateIso: string): string {
   }).format(date);
 }
 
-export function daysUntilDayOfMonth(dueDay: number): number {
+export function getUpcomingDueDate(dueDay: number): Date {
   const now = new Date();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   const daysInThisMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
@@ -79,15 +79,26 @@ export function daysUntilDayOfMonth(dueDay: number): number {
     Math.min(dueDay, daysInThisMonth)
   );
   if (targetThisMonth >= today) {
-    return Math.round((targetThisMonth.getTime() - today.getTime()) / 86_400_000);
+    return targetThisMonth;
   }
   const daysInNextMonth = new Date(now.getFullYear(), now.getMonth() + 2, 0).getDate();
-  const targetNextMonth = new Date(
+  return new Date(
     now.getFullYear(),
     now.getMonth() + 1,
     Math.min(dueDay, daysInNextMonth)
   );
-  return Math.round((targetNextMonth.getTime() - today.getTime()) / 86_400_000);
+}
+
+export function getUpcomingDueMonthISO(dueDay: number): string {
+  const d = getUpcomingDueDate(dueDay);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function daysUntilDayOfMonth(dueDay: number): number {
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const target = getUpcomingDueDate(dueDay);
+  return Math.round((target.getTime() - today.getTime()) / 86_400_000);
 }
 
 /**
